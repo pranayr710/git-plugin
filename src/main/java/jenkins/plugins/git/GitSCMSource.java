@@ -671,7 +671,16 @@ public class GitSCMSource extends AbstractGitSCMSource {
                     }
                 } else {
                     for (final SCMSourceOwner owner : SCMSourceOwners.all()) {
-                        for (SCMSource source : owner.getSCMSources()) {
+                        List<SCMSource> sources;
+                        try {
+                            sources = owner.getSCMSources();
+                        } catch (RuntimeException e) {
+                            // One unreadable project must not stop the indexing of all the others
+                            LOGGER.log(Level.WARNING, e, () -> "Unable to read the SCM sources of "
+                                    + owner.getFullName() + ", skipping it for the notifyCommit from " + origin);
+                            continue;
+                        }
+                        for (SCMSource source : sources) {
                             if (source instanceof GitSCMSource git) {
                                 GitSCMSourceContext<?, ?> ctx =
                                         new GitSCMSourceContext<>(null, SCMHeadObserver.none())

@@ -154,6 +154,33 @@ class GitSCMSourceTest {
         assertThat(event, notNullValue());
     }
 
+    @Test
+    @SuppressWarnings("deprecation")
+    void notifyCommitWithoutBranchesIndexesEveryOwnerAroundOneThatCannotBeRead() throws Exception {
+        // Items are visited in name order, so the unreadable owner sits between two healthy ones.
+        GitSCMSource firstSource = new GitSCMSource(REMOTE);
+        GitSCMSourceOwner firstOwner = setupGitSCMSourceOwner(firstSource);
+        when(firstOwner.getFullDisplayName()).thenReturn("firstOwner");
+        r.getInstance().add(firstOwner, "a-first");
+        GitSCMSourceOwner brokenOwner = mock(GitSCMSourceOwner.class);
+        when(brokenOwner.hasPermission(Item.READ)).thenReturn(true);
+        when(brokenOwner.getSCMSources()).thenThrow(new IllegalStateException("unreadable configuration"));
+        r.getInstance().add(brokenOwner, "b-broken");
+        GitSCMSource lastSource = new GitSCMSource(REMOTE);
+        GitSCMSourceOwner lastOwner = setupGitSCMSourceOwner(lastSource);
+        when(lastOwner.getFullDisplayName()).thenReturn("lastOwner");
+        r.getInstance().add(lastOwner, "c-last");
+
+        String response = notifyCommitResponse(REMOTE);
+
+        assertThat(response, allOf(
+                Matchers.containsString("Scheduled indexing of firstOwner"),
+                Matchers.containsString("Scheduled indexing of lastOwner"),
+                Matchers.not(Matchers.containsString("No Git consumers"))));
+        verify(firstOwner).onSCMSourceUpdated(firstSource);
+        verify(lastOwner).onSCMSourceUpdated(lastSource);
+    }
+
     private static String notifyCommitResponse(String url, String... branches) throws Exception {
         StringWriter body = new StringWriter();
         try (PrintWriter w = new PrintWriter(body)) {
