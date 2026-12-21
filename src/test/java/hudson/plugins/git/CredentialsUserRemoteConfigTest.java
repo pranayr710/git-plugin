@@ -5,6 +5,7 @@ import com.cloudbees.plugins.credentials.common.StandardCredentials;
 import com.cloudbees.plugins.credentials.domains.Domain;
 import com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl;
 import hudson.model.Descriptor.FormException;
+import hudson.util.Secret;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -13,6 +14,7 @@ import java.util.Random;
 import jenkins.model.Jenkins;
 import jenkins.plugins.git.GitSampleRepoRule;
 import jenkins.plugins.git.junit.jupiter.WithGitSampleRepo;
+import org.jenkinsci.plugins.plaincredentials.impl.StringCredentialsImpl;
 import org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition;
 import org.jenkinsci.plugins.workflow.job.WorkflowJob;
 import org.jenkinsci.plugins.workflow.job.WorkflowRun;
@@ -311,6 +313,29 @@ class CredentialsUserRemoteConfigTest {
                         + "}", true));
         WorkflowRun b = r.buildAndAssertSuccess(p);
         r.waitForMessage("Warning: CredentialId \"" + systemCredential + "\" could not be found", b);
+    }
+
+    @Issue("JENKINS-68432")
+    @Test
+    void checkoutWithUnsupportedCredentialType() throws Exception {
+        String secretTextCredential = "secret-text-credential-" + (100 + random.nextInt(900));
+        store.addCredentials(Domain.global(), new StringCredentialsImpl(
+                CredentialsScope.GLOBAL, secretTextCredential, "a personal access token", Secret.fromString("s3cr3t")));
+        store.save();
+
+        WorkflowJob p = r.jenkins.createProject(WorkflowJob.class, "p");
+        p.setDefinition(new CpsFlowDefinition(
+                "node {\n"
+                        + "  checkout(\n"
+                        + classPrologue()
+                        + "      userRemoteConfigs: [[credentialsId: '" + secretTextCredential + "', url: $/" + sampleRepo + "/$]]\n"
+                        + classEpilogue()
+                        + "  )"
+                        + "}", true));
+        WorkflowRun b = r.buildAndAssertSuccess(p);
+        r.waitForMessage("Warning: CredentialId \"" + secretTextCredential + "\" is a Secret text credential, which cannot be used for Git", b);
+        r.assertLogNotContains("could not be found", b);
+        r.assertLogNotContains("s3cr3t", b);
     }
 
     @Issue("JENKINS-30515")

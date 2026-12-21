@@ -1,6 +1,7 @@
 package hudson.plugins.git;
 
 import com.cloudbees.plugins.credentials.CredentialsProvider;
+import com.cloudbees.plugins.credentials.common.StandardCredentials;
 import com.cloudbees.plugins.credentials.common.StandardUsernameCredentials;
 import com.cloudbees.plugins.credentials.domains.URIRequirementBuilder;
 import com.google.common.collect.Iterables;
@@ -934,7 +935,14 @@ public class GitSCM extends GitSCMBackwardCompatibility {
                     CredentialsProvider.track(build, credentials); // TODO unclear if findCredentialById was meant to do this in all cases
                 } else {
                     if(!isHideCredentials()) {
-                        listener.getLogger().printf("Warning: CredentialId \"%s\" could not be found.%n", ucCredentialsId);
+                        StandardCredentials unsupported = lookupUnsupportedCredentials(build, url, ucCredentialsId);
+                        if (unsupported != null) {
+                            listener.getLogger().printf("Warning: CredentialId \"%s\" is a %s credential, which cannot be used for Git. "
+                                    + "Use a username with password or an SSH username with private key credential.%n",
+                                    ucCredentialsId, unsupported.getDescriptor().getDisplayName());
+                        } else {
+                            listener.getLogger().printf("Warning: CredentialId \"%s\" could not be found.%n", ucCredentialsId);
+                        }
                     }
                 }
             }
@@ -946,6 +954,23 @@ public class GitSCM extends GitSCMBackwardCompatibility {
         }
 
         return c;
+    }
+
+    /**
+     * Looks up a credential that the build can use but whose type Git cannot use, such as secret text
+     * (JENKINS-68432). The lookup uses the same build and URL as {@link #lookupScanCredentials}, so it only finds
+     * credentials which that lookup rejected because of their type.
+     */
+    @CheckForNull
+    private static StandardCredentials lookupUnsupportedCredentials(@NonNull Run<?, ?> build,
+                                                                    @CheckForNull String url,
+                                                                    @NonNull String ucCredentialsId) {
+        StandardCredentials c = CredentialsProvider.findCredentialById(
+                ucCredentialsId,
+                StandardCredentials.class,
+                build,
+                URIRequirementBuilder.fromUri(url).build());
+        return c != null && !GitClient.CREDENTIALS_MATCHER.matches(c) ? c : null;
     }
 
     private static StandardUsernameCredentials lookupScanCredentials(@NonNull Run<?, ?> build,
